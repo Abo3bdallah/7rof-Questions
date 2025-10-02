@@ -868,7 +868,7 @@
                 { q: 'ما هي أمر خارق للعادة يجريه الله على أيدي أنبياء؟', a: 'المعجزة' },
                 { q: 'من هو أعلم هذه الأمة بالحلال و الحرام؟', a: 'معاذ بن جبل' },
                 { q: 'ما سورة الدين؟', a: 'الماعون' },
-                { q: 'ما اسم كل شيء يشغل حيزا من الكون و له ثقل؟', a: 'المادة' },
+                { q: 'ما اسم كل شيء يشغل حيزا من الكون و له ثقل? ', a: 'المادة' },
                 { q: 'من هو مؤسس الدولة الأموية؟', a: 'معاوية بن أبي سفيان' },
                 { q: 'من هو فاتح السند؟', a: 'محمد بن القاسم' },
                 { q: 'أين تقع رابطة العالم الإسلامي؟', a: 'مكة المكرمة' },
@@ -1166,14 +1166,129 @@
             });
         }
 
-        // Select a letter and show questions
-        function selectLetter(letter) {
-            currentLetter = letter;
-            document.getElementById('selectedLetter').textContent = letter;
+        // --- NAVIGATION FUNCTIONS (MODIFIED FOR HISTORY API) ---
+
+        let appState = 'letters'; // Track the current screen: 'letters', 'questions', 'question'
+
+        // Helper function to update the view state (and push history state)
+        function setView(newView, data = {}) {
+            // Hide all main screens
             document.getElementById('letterScreen').classList.add('hidden');
-            document.getElementById('questionsScreen').classList.remove('hidden');
-            generateQuestionsGrid();
+            document.getElementById('questionsScreen').classList.add('hidden');
+            document.getElementById('questionScreen').classList.add('hidden');
+
+            // Show the new screen
+            if (newView === 'letters') {
+                document.getElementById('letterScreen').classList.remove('hidden');
+                appState = 'letters';
+            } else if (newView === 'questions') {
+                document.getElementById('questionsScreen').classList.remove('hidden');
+                appState = 'questions';
+                currentLetter = data.letter;
+                document.getElementById('selectedLetter').textContent = currentLetter;
+                generateQuestionsGrid();
+            } else if (newView === 'question') {
+                document.getElementById('questionScreen').classList.remove('hidden');
+                appState = 'question';
+                showQuestionDetails(data.questionNumber); // Use a new helper function for details
+            }
+
+            // Push a new state into the browser history if we are moving FORWARD
+            // We use setTimeout to ensure the DOM updates first, although pushState is synchronous.
+            // Pushing history state only if the state is NOT 'letters' (to allow exiting the app easily from the main screen)
+            if (newView !== 'letters') {
+                history.pushState({ view: newView, data: data }, null, `#${newView}`);
+            } else {
+                // If returning to the main screen, we ensure the URL reflects the base state
+                if (window.location.hash !== '') {
+                    history.pushState({ view: 'letters' }, null, window.location.pathname);
+                }
+            }
         }
+        
+        // Helper function to display question details (extracted from old showQuestion)
+        function showQuestionDetails(questionNumber) {
+            const letterQuestions = questions[currentLetter] || [];
+            const question = letterQuestions[questionNumber - 1];
+            
+            if (!question) return;
+            
+            document.getElementById('questionNumber').textContent = questionNumber;
+            document.getElementById('questionText').textContent = question.q;
+            document.getElementById('answerText').textContent = question.a;
+            
+            document.getElementById('answerSection').classList.add('hidden');
+            document.getElementById('showAnswerBtn').classList.remove('hidden');
+            generateScoreButtons();
+        }
+
+        // Modify selectLetter to use setView
+        function selectLetter(letter) {
+            // Push to questions screen
+            setView('questions', { letter: letter });
+        }
+
+        // Modify showQuestion to use setView
+        function showQuestion(questionNumber) {
+            // Push to question detail screen
+            setView('question', { letter: currentLetter, questionNumber: questionNumber });
+        }
+        
+        // --- BACKWARD NAVIGATION LOGIC ---
+        
+        // Logic to handle back navigation (triggered by popstate event or manual button clicks)
+        function goBack() {
+            if (appState === 'question') {
+                // From Question -> Questions list
+                goBackToQuestions(); 
+            } else if (appState === 'questions') {
+                // From Questions list -> Letters list
+                goBackToLetters();
+            } else {
+                // On 'letters' screen, let the browser handle exiting or default back behavior
+                history.back();
+            }
+        }
+
+        // Update goBackToQuestions/goBackToLetters to just change the view
+        function goBackToQuestions() {
+             // Use setView but without pushing a new state, just changing the view directly
+             // The visual back is achieved by the browser popstate handling below.
+             // We ensure the view updates visually, and let the browser's history handle the state transition.
+             setView('questions', { letter: currentLetter }); 
+        }
+
+        function goBackToLetters() {
+            setView('letters');
+        }
+
+        // Global popstate listener to handle browser/device back button
+        window.onpopstate = function(event) {
+            // This function runs when the browser history changes (e.g., user presses the back button)
+            const state = event.state;
+            
+            // If state is null or undefined (e.g. initial load or trying to exit the app), do nothing or let the browser proceed.
+            if (state && state.view) {
+                if (state.view === 'letters') {
+                    // Go to Letters screen
+                    setView('letters');
+                } else if (state.view === 'questions') {
+                    // Go to Questions screen
+                    setView('questions', state.data);
+                } else if (state.view === 'question') {
+                    // Go to Question screen
+                    setView('question', state.data);
+                }
+            } else {
+                 // Fallback: If we don't have a state, and we are not on the letters screen, force back to letters.
+                 if (appState !== 'letters') {
+                     setView('letters');
+                 }
+            }
+        };
+
+        // --- END OF NAVIGATION MODIFICATIONS ---
+
 
         // Generate questions grid for selected letter
         function generateQuestionsGrid() {
@@ -1217,23 +1332,12 @@
             }
         }
 
-        // Show selected question
+        // Show selected question (renamed and logic moved to showQuestionDetails)
+        // Kept for backward compatibility with onclicks in HTML, but calls setView
         function showQuestion(questionNumber) {
-            const letterQuestions = questions[currentLetter] || [];
-            const question = letterQuestions[questionNumber - 1];
-            
-            if (!question) return;
-            
-            document.getElementById('questionNumber').textContent = questionNumber;
-            document.getElementById('questionText').textContent = question.q;
-            document.getElementById('answerText').textContent = question.a;
-            
-            document.getElementById('questionsScreen').classList.add('hidden');
-            document.getElementById('questionScreen').classList.remove('hidden');
-            document.getElementById('answerSection').classList.add('hidden');
-            document.getElementById('showAnswerBtn').classList.remove('hidden');
-            generateScoreButtons();
+             setView('question', { letter: currentLetter, questionNumber: questionNumber });
         }
+
 
         // Show answer
         function showAnswer() {
@@ -1251,20 +1355,8 @@
             usedQuestions.add(questionKey);
             saveUsedQuestions(); 
             
-            goBackToQuestions();
-        }
-
-        // Go back to questions screen
-        function goBackToQuestions() {
-            document.getElementById('questionScreen').classList.add('hidden');
-            document.getElementById('questionsScreen').classList.remove('hidden');
-            generateQuestionsGrid(); // Refresh to show used questions
-        }
-
-        // Go back to letters screen
-        function goBackToLetters() {
-            document.getElementById('questionsScreen').classList.add('hidden');
-            document.getElementById('letterScreen').classList.remove('hidden');
+            // Manually trigger browser back (or use goBack() which calls history.back() for proper flow)
+            history.back(); // This triggers window.onpopstate which returns to 'questions' screen
         }
 
         // Function to set number of teams
@@ -1300,9 +1392,21 @@
 
         // Initialize the game
         function initGame() {
+            // تم إزالة استدعاء history.pushState الأولي لتجنب خطأ SecurityError عند التشغيل داخل iframe.
+            // history.pushState({ view: 'letters' }, null, window.location.pathname); 
+            
             initializeScoresAndNames(); // Initialize scores and names
             generateLetterGrid();
             updateScoreDisplay();
+            
+            // Check current hash on load (in case user reloads a deep link)
+            const initialView = window.location.hash.slice(1);
+            if (initialView) {
+                // If there's a hash, we try to go to that screen (though state data might be lost without full routing)
+                // For simplicity, we just ensure we start on 'letters'.
+                // If you want deep linking, we would need to parse the hash further.
+                setView('letters'); 
+            }
         }
 
         // Start the game initialization
